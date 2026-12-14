@@ -2,12 +2,15 @@
 // a missing "Do =" line. The editor underlines them; positions are character offsets in the chart.
 
 import { parseChord, TOKEN_RE } from "./chords"
+import { unevenBarLines } from "./formatter"
 
 export interface ChartProblem {
   from: number
   to: number
-  severity: "error" | "warning"
+  severity: "error" | "warning" | "info"
   message: string
+  // A fix the editor can offer: "rewrap" fills the lines with 4 bars again (rewrapBars)
+  fix?: "rewrap"
 }
 
 // Tokens that fill a bar besides chords
@@ -86,5 +89,18 @@ export function lintChart(content: string): ChartProblem[] {
     }
     offset += line.length + 1
   }
-  return problems
+
+  // A line short of (or over) 4 bars with lines after it: usually a bar was deleted or added, and every
+  // line below now starts in the middle of a phrase
+  const starts = lines.reduce<number[]>((acc, line, i) => [...acc, i ? acc[i - 1] + lines[i - 1].length + 1 : 0], [])
+  for (const { line, bars } of unevenBarLines(content)) {
+    problems.push({
+      from: starts[line],
+      to: starts[line] + lines[line].length,
+      severity: "info",
+      message: `This line has ${bars} bar${bars === 1 ? "" : "s"}, so the lines after it are a bar off. Re-wrap them to 4 bars per line?`,
+      fix: "rewrap",
+    })
+  }
+  return problems.sort((a, b) => a.from - b.from)
 }

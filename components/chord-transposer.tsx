@@ -8,6 +8,7 @@ import { detectKeyFromContent, getAllKeys, noteIndex } from "@/lib/chords"
 import { renderChart, NotationStyle } from "@/lib/render"
 import { createPdf, downloadPdf, pdfFileName } from "@/lib/pdf"
 import { lintChart } from "@/lib/chart-lint"
+import { rewrapBars } from "@/lib/formatter"
 import { midiToChart } from "@/lib/midi-import"
 import { useStore } from "@/lib/store"
 import { Button } from "@/components/ui/button"
@@ -151,8 +152,11 @@ export default function ChordTransposer() {
   const sheet = transposed || original
   const playKey = targetKey || chartKey || ""
 
+  // Problems with a fix first, so the offer to fix them is never hidden behind "and N more"
   const problems = useMemo(() => {
-    return lintChart(original).map((p) => ({ ...p, line: original.slice(0, p.from).split("\n").length }))
+    return lintChart(original)
+      .map((p) => ({ ...p, line: original.slice(0, p.from).split("\n").length }))
+      .sort((a, b) => Number(!!b.fix) - Number(!!a.fix))
   }, [original])
 
   // Up or down a semitone from the key shown
@@ -388,8 +392,18 @@ export default function ChordTransposer() {
             {problems.length > 0 ? (
               <ul className="space-y-0.5" aria-label="Problems in the chart">
                 {problems.slice(0, 3).map((p, i) => (
-                  <li key={i} className={p.severity === "error" ? "text-destructive" : "text-amber-700 dark:text-amber-400"}>
+                  <li
+                    key={i}
+                    className={
+                      p.severity === "error" ? "text-destructive" : p.severity === "warning" ? "text-amber-700 dark:text-amber-400" : "text-foreground"
+                    }
+                  >
                     Line {p.line}: {p.message}
+                    {p.fix === "rewrap" && (
+                      <Button variant="outline" size="sm" className="ml-2 h-7 px-2.5 text-xs" onClick={() => setOriginal(rewrapBars(original))}>
+                        Re-wrap
+                      </Button>
+                    )}
                   </li>
                 ))}
                 {problems.length > 3 && <li className="text-muted-foreground">And {problems.length - 3} more, underlined above.</li>}
@@ -480,6 +494,7 @@ Verse : Soft
             <li>Bars go between <code>|</code> signs, with one dot for each beat a chord is held: <code>| Em . D/F# . |</code> is Em for two beats, then D/F#.</li>
             <li>A bar with one chord can skip the dots: <code>| D |</code>. Text after the last bar, like <code>x2</code>, is printed at the end of the line.</li>
             <li>Notes go in brackets right after a chord: <code>A(up)</code> for a push. They are printed small and never change key.</li>
+            <li>Deleted or added a bar, and every line below is now a bar off? The app notices and offers <strong>Re-wrap</strong>, which puts 4 bars on each line again.</li>
           </ul>
           <div>
             <h3 className="mb-2 font-medium">Chord spellings the app reads</h3>

@@ -31,6 +31,79 @@ function parseBarLine(line: string): BarLine | null {
   return { lead: line.slice(0, first).trim(), bars, tail }
 }
 
+// A line of bars, including bars without chords ("| . . . . |") and lines of numbers
+const isBarLine = (line: string) => {
+  const t = line.trim()
+  return isChordLine(t) || (t.startsWith("|") && t.indexOf("|", 1) > 0)
+}
+
+// Bar lines that belong together, as [start, end) line ranges: lines next to each other, ending after a
+// line with text after its last bar ("x2") and before a line with a label ("Intro : | ..."), since both mark
+// where a phrase starts or ends. Blank lines and section headers end a group too.
+function barGroups(lines: string[]): { start: number; end: number; parsed: BarLine[] }[] {
+  const groups: { start: number; end: number; parsed: BarLine[] }[] = []
+  let i = 0
+  while (i < lines.length) {
+    if (!isBarLine(lines[i])) {
+      i++
+      continue
+    }
+    const start = i
+    const parsed: BarLine[] = []
+    while (i < lines.length && isBarLine(lines[i])) {
+      const line = parseBarLine(lines[i])!
+      if (parsed.length && line.lead) break
+      parsed.push(line)
+      i++
+      if (line.tail) break
+    }
+    groups.push({ start, end: i, parsed })
+  }
+  return groups
+}
+
+// The first line of a group that doesn't have barsPerLine bars although full lines follow it, for each group
+// that looks out of step (after a bar was deleted or added, every line below is shifted). At least two full
+// lines must follow, so a short line written on purpose ("| . . . . | . . . . |" before the song starts)
+// isn't taken for a shift.
+const shiftedLine = (parsed: BarLine[], barsPerLine: number) =>
+  parsed.findIndex((p, k) => p.bars.length !== barsPerLine && parsed.slice(k + 1).filter((q) => q.bars.length === barsPerLine).length >= 2)
+
+export function unevenBarLines(content: string, barsPerLine = 4): { line: number; bars: number }[] {
+  const lines = content.split("\n")
+  return barGroups(lines).flatMap(({ start, parsed }) => {
+    const i = shiftedLine(parsed, barsPerLine)
+    return i < 0 ? [] : [{ line: start + i, bars: parsed[i].bars.length }]
+  })
+}
+
+// Fills lines with barsPerLine bars again, in order, within each group of bar lines that looks shifted (see
+// unevenBarLines). Every other group is left exactly as written, short lines written on purpose included.
+export function rewrapBars(content: string, barsPerLine = 4): string {
+  const lines = content.split("\n")
+  const out: string[] = []
+  let next = 0
+  for (const { start, end, parsed } of barGroups(lines)) {
+    out.push(...lines.slice(next, start))
+    next = end
+    if (shiftedLine(parsed, barsPerLine) < 0) {
+      out.push(...lines.slice(start, end))
+      continue
+    }
+    const bars = parsed.flatMap((p) => p.bars.map((tokens) => tokens.join(" ")))
+    const lead = parsed[0].lead
+    const tail = parsed[parsed.length - 1].tail
+    for (let k = 0; k < bars.length; k += barsPerLine) {
+      let line = `| ${bars.slice(k, k + barsPerLine).join(" | ")} |`
+      if (k === 0 && lead) line = `${lead} ${line}`
+      if (k + barsPerLine >= bars.length && tail) line += ` ${tail}`
+      out.push(line)
+    }
+  }
+  out.push(...lines.slice(next))
+  return out.join("\n")
+}
+
 export class SmartFormatter {
   isChordLine(line: string): boolean {
     return isChordLine(line)
