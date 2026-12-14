@@ -10,6 +10,7 @@ import { defaultKeymap, history, historyKeymap } from "@codemirror/commands"
 import { linter } from "@codemirror/lint"
 import { parseChord, TOKEN_RE } from "@/lib/chords"
 import { lintChart } from "@/lib/chart-lint"
+import { rewrapBars } from "@/lib/formatter"
 
 const META_RE = /^\s*(?:Do\s*=|Time\s*Signature\s*=|Tempo[^=]*=|Structure\s*=)/i
 const BEAT_RE = /^(?:[.\/~\-–—]+|%|N\.?C\.?)$/i
@@ -109,7 +110,25 @@ const theme = EditorView.theme({
   ".cm-diagnostic": { padding: "4px 8px", fontFamily: "system-ui, sans-serif", fontSize: "13px" },
 })
 
-const chartLinter = linter((view) => lintChart(view.state.doc.toString()), { delay: 300 })
+const chartLinter = linter(
+  (view) =>
+    lintChart(view.state.doc.toString()).map(({ fix, ...problem }) => ({
+      ...problem,
+      actions:
+        fix === "rewrap"
+          ? [
+              {
+                name: "Re-wrap",
+                apply: (v: EditorView) => {
+                  const doc = v.state.doc.toString()
+                  v.dispatch({ changes: { from: 0, to: doc.length, insert: rewrapBars(doc) } })
+                },
+              },
+            ]
+          : undefined,
+    })),
+  { delay: 300 },
+)
 
 // Marks changes that come from outside the editor (Smart Format, Import MIDI, a template), so they are
 // not reported back as typing
